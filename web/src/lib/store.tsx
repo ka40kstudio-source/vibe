@@ -78,7 +78,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       {ready ? children : (
         <div className="splash">
-          <img src="/icon.svg" alt="Vibe" width={72} height={72} />
+          <img src="/logo.webp" alt="Pulse" width={120} height={120} />
           {offline && <><p>Сервер недоступен</p><button className="btn primary" onClick={load}>Повторить</button></>}
         </div>
       )}

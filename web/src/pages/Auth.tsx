@@ -3,12 +3,13 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
+import type { Me } from '../lib/types';
 
 function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <div className="auth">
       <div className="auth-card">
-        <Link to="/" className="logo big"><img src="/icon.svg" alt="" width={56} height={56} /> vibe</Link>
+        <Link to="/" className="logo big" aria-label="Pulse"><img src="/logo.webp" alt="" width={132} height={132} /></Link>
         <h1>{title}</h1>
         <p className="muted">{subtitle}</p>
         {children}
@@ -59,13 +60,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     return () => clearTimeout(t);
   }, [f.username, mode]);
 
+  const [pending, setPending] = useState<{ challenge: string; email: string } | null>(null);
   const { busy, error, submit } = useSubmit(async () => {
     const r = await api(`/auth/${mode}`, 'POST', mode === 'login' ? { login: f.login, password: f.password } : f);
+    if (r.challenge) return setPending(r);
     setUser(r.user);
     navigate(from, { replace: true });
   });
 
   if (user) return <Navigate to={from} replace />;
+  if (pending) return <Code pending={pending} onBack={() => setPending(null)} onDone={(u) => { setUser(u); navigate(from, { replace: true }); }} />;
   return (
     <Shell title={mode === 'login' ? 'С возвращением' : 'Создайте аккаунт'} subtitle={mode === 'login' ? 'Войдите, чтобы продолжить смотреть и публиковать' : 'Это займёт меньше минуты'}>
       <form className="stack" onSubmit={submit}>
@@ -91,6 +95,31 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         <Link to={mode === 'login' ? '/register' : '/login'} state={{ from }}>{mode === 'login' ? 'Зарегистрироваться' : 'Войти'}</Link>
       </p>
       <Link to="/" className="link muted">Смотреть без входа</Link>
+    </Shell>
+  );
+}
+
+function Code({ pending, onBack, onDone }: { pending: { challenge: string; email: string }; onBack: () => void; onDone: (u: Me) => void }) {
+  const { toast, fail } = useStore();
+  const [code, setCode] = useState('');
+  const [wait, setWait] = useState(30);
+  useEffect(() => {
+    if (!wait) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+  const { busy, error, submit } = useSubmit(async () => onDone((await api('/auth/verify', 'POST', { challenge: pending.challenge, code })).user));
+  return (
+    <Shell title="Введите код" subtitle={`Мы отправили 6 цифр на ${pending.email}. Проверьте и папку «Спам».`}>
+      <form className="stack" onSubmit={submit}>
+        <input className="code-input" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-label="Код из письма" autoFocus required />
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <Submit busy={busy}>Подтвердить</Submit>
+      </form>
+      <button className="link" disabled={wait > 0} onClick={async () => {
+        try { await api('/auth/resend', 'POST', { challenge: pending.challenge }); toast('Отправили новый код'); setWait(30); } catch (e) { fail(e); }
+      }}>{wait ? `Отправить ещё раз через ${wait} с` : 'Отправить ещё раз'}</button>
+      <button className="link muted" onClick={onBack}>Назад</button>
     </Shell>
   );
 }

@@ -1,11 +1,11 @@
 import { CloudUpload, Hash, ImagePlus, Music2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader, Toggle, useLoad } from '../components/ui';
 import { uploadForm } from '../lib/api';
 import { mmss } from '../lib/format';
 import { useStore } from '../lib/store';
-import type { Tag, Video } from '../lib/types';
+import type { Tag, Track, Video } from '../lib/types';
 
 export function Upload() {
   const { toast, fail, maxVideoMb } = useStore();
@@ -17,6 +17,8 @@ export function Upload() {
   const [cover, setCover] = useState<{ file: File; url: string } | null>(null);
   const [description, setDescription] = useState('');
   const [music, setMusic] = useState('');
+  const [trackId, setTrackId] = useState(useSearchParams()[0].get('track') ?? '');
+  const tracks = useLoad<{ tracks: Track[] }>('/tracks').data?.tracks;
   const [visibility, setVisibility] = useState('public');
   const [comments, setComments] = useState(true);
   const [progress, setProgress] = useState<number | null>(null);
@@ -42,7 +44,7 @@ export function Upload() {
     const form = new FormData();
     form.append('video', file);
     if (cover) form.append('cover', cover.file);
-    for (const [k, v] of Object.entries({ description, music, visibility, allow_comments: String(comments), cover_time: String(coverTime) })) form.append(k, v);
+    for (const [k, v] of Object.entries({ description, music, visibility, allow_comments: String(comments), cover_time: String(coverTime), track_id: trackId })) form.append(k, v);
     setProgress(0);
     const req = uploadForm<{ video: Video }>('/videos', form, setProgress);
     request.current = req;
@@ -103,8 +105,17 @@ export function Upload() {
             </div>
 
             <label className="field">Музыка
-              <div className="with-icon"><Music2 size={17} /><input value={music} onChange={(e) => setMusic(e.target.value)} maxLength={100} placeholder="Оригинальный звук" /></div>
+              <select value={trackId} onChange={(e) => setTrackId(e.target.value)}>
+                <option value="">Оставить звук из видео</option>
+                {tracks?.map((t) => <option key={t.id} value={t.id}>{t.title}{t.artist && ` — ${t.artist}`}</option>)}
+              </select>
+              <small className="muted">{trackId ? 'Звук видео будет заменён этой мелодией' : ''}</small>
             </label>
+            {!trackId && (
+              <label className="field">Название звука
+                <div className="with-icon"><Music2 size={17} /><input value={music} onChange={(e) => setMusic(e.target.value)} maxLength={100} placeholder="Оригинальный звук" /></div>
+              </label>
+            )}
             <label className="field">Кто может смотреть
               <select value={visibility} onChange={(e) => setVisibility(e.target.value)}>
                 <option value="public">Все</option><option value="followers">Только подписчики</option><option value="private">Только я</option>

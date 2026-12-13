@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -293,4 +293,74 @@ test('удаление аккаунта стирает данные и файл�
   }
   if (process.env.STORAGE === 'db') assert.equal((await pool.query('SELECT count(*)::int n FROM file_blobs')).rows[0].n, 0);
   assert.ok(existsSync(tmp));
+});
+
+const ivy = client(), max = client();
+const signUp = (c: ReturnType<typeof client>, username: string) =>
+  c('POST', '/api/auth/register', { email: `${username}@vibe.test`, password: 'password123', username, display_name: username });
+
+test('истории: публикация, просмотр, права, срок жизни', async () => {
+  assert.equal((await signUp(ivy, 'ivy')).status, 201);
+  assert.equal((await signUp(max, 'maxim')).status, 201);
+  const image = path.join(tmp, 'story.png');
+  ff('-f', 'lavfi', '-i', 'color=c=white:size=360x640', '-frames:v', '1', image);
+  assert.equal((await guest('GET', '/api/stories')).status, 401);
+  assert.equal((await ivy('POST', '/api/stories', form(image, { caption: 'привет' }, 'media', 'image/png'))).status, 201);
+  assert.equal((await ivy('POST', '/api/stories', form(makeVideo('s.mp4', 3), {}, 'media'))).status, 201);
+  assert.equal((await ivy('POST', '/api/stories', form(makeVideo('long.mp4', 62), {}, 'media'))).status, 400);
+  let group = (await max('GET', '/api/stories')).data.groups.find((g: any) => g.author.username === 'ivy');
+  assert.equal(group.stories.length, 2);
+  assert.equal(group.stories[0].seen, false);
+  assert.equal(group.stories[0].views, null);
+  const id = group.stories[0].id;
+  assert.equal((await max('GET', `/media/story/${id}`)).status, 200);
+  await max('POST', `/api/stories/${id}/view`);
+  group = (await ivy('GET', '/api/stories')).data.groups[0];
+  assert.equal(group.own, true);
+  assert.equal(group.stories[0].views, 1);
+  assert.equal((await max('DELETE', `/api/stories/${id}`)).status, 404);
+  assert.equal((await ivy('DELETE', `/api/stories/${id}`)).status, 200);
+  await pool.query('UPDATE stories SET expires_at = now() - interval \'1 minute\'');
+  assert.equal((await max('GET', '/api/stories')).data.groups.length, 0);
+});
+
+test('музыка: загрузка и наложение на видео', async () => {
+  const mp3 = path.join(tmp, 'song.mp3');
+  ff('-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', mp3);
+  assert.equal((await ivy('POST', '/api/tracks', form(mp3, {}, 'audio', 'audio/mpeg'))).status, 400);
+  assert.equal((await ivy('POST', '/api/tracks', form(makeVideo('noaudio.mp4', 2), { title: 'x' }, 'audio'))).status, 400);
+  const made = await ivy('POST', '/api/tracks', form(mp3, { title: 'Ритм', artist: 'Энн' }, 'audio', 'audio/mpeg'));
+  assert.equal(made.status, 201);
+  const track = made.data.track;
+  assert.equal((await guest('GET', `/media/track/${track.id}`)).status, 200);
+  assert.equal((await guest('GET', '/api/tracks?q=%D1%80%D0%B8%D1%82')).data.tracks.length, 1);
+
+  const video = await max('POST', '/api/videos', form(makeVideo('m.mp4', 5), { track_id: track.id }));
+  assert.equal(video.status, 201);
+  assert.equal(video.data.video.music, 'Ритм — Энн');
+  const out = path.join(tmp, 'mixed.mp4');
+  writeFileSync(out, Buffer.from((await max('GET', video.data.video.url)).data));
+  const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', out]).toString());
+  assert.ok(info.streams.some((s: any) => s.codec_type === 'audio'), 'в видео должен появиться звук');
+  assert.ok(Math.abs(Number(info.format.duration) - 5) < 0.5, 'длительность как у видео');
+
+  assert.equal((await guest('GET', `/api/tracks/${track.id}`)).data.videos.length, 1);
+  assert.equal((await max('DELETE', `/api/tracks/${track.id}`)).status, 404);
+  assert.equal((await ivy('DELETE', `/api/tracks/${track.id}`)).status, 200);
+  assert.equal((await guest('GET', video.data.video.url.replace('/media/video/', '/api/videos/'))).data.video.track_id, null);
+});
+
+test('администратор удаляет пользователя целиком', async () => {
+  const eve = client();
+  const made = await eve('POST', '/api/auth/register', { email: 'eve@vibe.test', password: 'password123', username: 'eve', display_name: 'Eve' });
+  const id = made.data.user.id;
+  const video = (await eve('POST', '/api/videos', form(makeVideo('eve.mp4', 2), {}))).data.video;
+  await max('PUT', `/api/videos/${video.id}/like`);
+  assert.equal((await max('DELETE', `/api/admin/users/${id}`)).status, 403);
+  const boss = (await root('GET', '/api/auth/me')).data.user.id;
+  assert.equal((await root('DELETE', `/api/admin/users/${boss}`)).status, 400);
+  assert.equal((await root('DELETE', `/api/admin/users/${id}`)).status, 200);
+  assert.equal((await guest('GET', `/api/videos/${video.id}`)).status, 404);
+  assert.equal((await guest('GET', '/api/users/eve')).status, 404);
+  assert.equal((await eve('GET', '/api/auth/me')).data.user, null);
 });

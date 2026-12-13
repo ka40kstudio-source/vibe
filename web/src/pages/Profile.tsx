@@ -1,4 +1,4 @@
-import { Ban, Bookmark, Camera, Flag, Grid3x3, Heart, Link2, Lock, LogIn, MoreHorizontal, Repeat2, Send, Settings, UserX } from 'lucide-react';
+import { BadgeCheck, Ban, Bookmark, Camera, Flag, Grid3x3, Heart, Link2, Lock, LogIn, MoreHorizontal, Repeat2, Send, Settings, Shield, Trash2, UserX } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Report } from '../components/Report';
@@ -34,7 +34,7 @@ function ProfileView({ name }: { name: string }) {
   const profile = useLoad<{ user: P }>(`/users/${encodeURIComponent(name)}`);
   const videos = useLoad<{ videos: Video[]; hidden?: boolean }>(profile.data ? `/users/${encodeURIComponent(name)}/videos?tab=${tab}` : null);
   const [list, setList] = useState<'followers' | 'following' | null>(null);
-  const [menu, setMenu] = useState<'menu' | 'block' | 'report' | 'edit' | null>(null);
+  const [menu, setMenu] = useState<'menu' | 'block' | 'report' | 'edit' | 'delete' | null>(null);
 
   if (profile.error) return <div className="page"><PageHeader title={`@${name}`} /><LoadError error={profile.error} retry={profile.reload} /></div>;
   const u = profile.data?.user;
@@ -49,7 +49,7 @@ function ProfileView({ name }: { name: string }) {
   return (
     <div className="page">
       <PageHeader title={<>{u.display_name} <Verified on={u.is_verified} /></>} back={!own}>
-        {own ? <Link to="/settings" className="icon-btn" aria-label="Настройки"><Settings /></Link> : <button className="icon-btn" onClick={() => setMenu('menu')} aria-label="Ещё"><MoreHorizontal /></button>}
+        {own ? <>{user!.is_admin && <Link to="/admin" className="icon-btn" aria-label="Панель администратора"><Shield /></Link>}<Link to="/settings" className="icon-btn" aria-label="Настройки"><Settings /></Link></> : <button className="icon-btn" onClick={() => setMenu('menu')} aria-label="Ещё"><MoreHorizontal /></button>}
       </PageHeader>
       <div className="profile">
         <Avatar user={u} size={104} />
@@ -92,6 +92,10 @@ function ProfileView({ name }: { name: string }) {
         <Sheet title={`@${u.username}`} onClose={() => setMenu(null)} className="compact">
           <div className="sheet-body actions-list">
             <button onClick={() => { share(); setMenu(null); }}><Link2 /> Копировать ссылку</button>
+            {user?.is_admin && <button onClick={async () => {
+              try { await api(`/admin/users/${u.id}`, 'PATCH', { is_verified: !u.is_verified }); profile.reload(); setMenu(null); } catch (e) { fail(e); }
+            }}><BadgeCheck /> {u.is_verified ? 'Снять галочку' : 'Выдать галочку'}</button>}
+            {user?.is_admin && <button className="danger-text" onClick={() => setMenu('delete')}><Trash2 /> Удалить пользователя</button>}
             <button onClick={() => need() && setMenu('report')}><Flag /> Пожаловаться</button>
             <button className="danger-text" onClick={() => { if (!need()) return; if (u.blocked_by_me) { unblock(); setMenu(null); } else setMenu('block'); }}><Ban /> {u.blocked_by_me ? 'Разблокировать' : 'Заблокировать'}</button>
           </div>
@@ -99,6 +103,8 @@ function ProfileView({ name }: { name: string }) {
       )}
       {menu === 'block' && <Confirm title={`Заблокировать @${u.username}?`} text="Пользователь не сможет видеть ваш профиль, писать вам и комментировать ваши видео." action="Заблокировать"
         onClose={() => setMenu(null)} onConfirm={async () => { await api(`/users/${u.username}/block`, 'PUT'); profile.reload(); videos.reload(); }} />}
+      {menu === 'delete' && <Confirm title={`Удалить @${u.username}?`} text="Аккаунт и все его публикации будут удалены навсегда." action="Удалить навсегда"
+        onClose={() => setMenu(null)} onConfirm={async () => { await api(`/admin/users/${u.id}`, 'DELETE'); navigate('/', { replace: true }); }} />}
       {menu === 'report' && <Report type="user" id={u.id} onClose={() => setMenu(null)} />}
       {menu === 'edit' && <EditProfile bio={u.bio} onClose={() => setMenu(null)} onSaved={(next) => { setMenu(null); if (next !== u.username) navigate(`/@${next}`, { replace: true }); else profile.reload(); }} />}
     </div>

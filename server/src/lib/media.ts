@@ -77,3 +77,24 @@ export async function toWebp(src: string, out: string, width: number, height?: n
     throw new HttpError(400, 'Файл не является поддерживаемым изображением');
   }
 }
+
+// Только аудиоконтейнеры
+const AUDIO = ['-protocol_whitelist', 'file', '-format_whitelist', 'mp3,mov,mp4,m4a,aac,wav,ogg,flac'];
+
+/** Проверяет аудиофайл и перекодирует в AAC: такой формат играет на всех устройствах. */
+export async function prepareAudio(src: string, out: string) {
+  try {
+    await run('ffmpeg', ['-y', '-v', 'error', ...AUDIO, '-i', src, '-map', '0:a:0', '-vn', '-t', '600', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out], { timeout: 300_000 });
+    const { stdout } = await run('ffprobe', ['-v', 'error', ...AUDIO, '-show_entries', 'format=duration', '-of', 'csv=p=0', out], { timeout: 30_000 });
+    return parseFloat(stdout) || 0;
+  } catch {
+    throw new HttpError(400, 'Не удалось прочитать звук. Подойдут MP3, M4A, AAC, WAV, OGG или FLAC');
+  }
+}
+
+/** Заменяет звук ролика выбранной мелодией; короткая мелодия повторяется. */
+export async function replaceAudio(video: string, audio: string, duration: number, out: string) {
+  const codec = out.endsWith('.webm') ? 'libopus' : 'aac';
+  await run('ffmpeg', ['-y', '-v', 'error', ...INPUT, '-i', video, '-stream_loop', '-1', ...AUDIO, '-i', audio,
+    '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', codec, '-t', String(duration), ...(codec === 'aac' ? ['-movflags', '+faststart'] : []), out], { timeout: 600_000 });
+}

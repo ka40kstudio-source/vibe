@@ -27,14 +27,21 @@ export function Admin() {
 }
 
 function Stats() {
-  const { data, error, reload } = useLoad<{ totals: Record<string, number>; days: { day: string; users: number; videos: number }[] }>('/admin/stats');
+  const { data, error, reload } = useLoad<{ totals: Record<string, number>; days: { day: string; users: number; videos: number }[]; storage: { used: number; limit: number } | null }>('/admin/stats');
   if (error) return <LoadError error={error} retry={reload} />;
   if (!data) return <Spinner />;
-  const labels: Record<string, string> = { users: 'Пользователей', new_users: 'Новых за 7 дней', banned: 'Заблокировано', videos: 'Видео', views: 'Просмотров', likes: 'Лайков', comments: 'Комментариев', messages: 'Сообщений', open_reports: 'Открытых жалоб', verification_requests: 'Заявок на значок' };
+  const labels: Record<string, string> = { users: 'Пользователей', new_users: 'Новых за 7 дней', banned: 'Заблокировано', videos: 'Видео', views: 'Просмотров', likes: 'Лайков', comments: 'Комментариев', messages: 'Сообщений', stories: 'Историй сейчас', tracks: 'Мелодий', open_reports: 'Открытых жалоб', verification_requests: 'Заявок на значок' };
   const max = Math.max(1, ...data.days.flatMap((d) => [d.users, d.videos]));
   return (
     <>
       <div className="cards">{Object.entries(labels).map(([k, l]) => <div className="card" key={k}><b>{num(data.totals[k])}</b><span>{l}</span></div>)}</div>
+      {data.storage && (
+        <>
+          <h3 className="section">Место для файлов</h3>
+          <p className="muted">Занято {Math.round(data.storage.used / 1048576)} МБ из {Math.round(data.storage.limit / 1048576)} МБ</p>
+          <div className="meter"><div style={{ width: `${Math.min(100, (data.storage.used / data.storage.limit) * 100)}%` }} /></div>
+        </>
+      )}
       <h3 className="section">Последние 14 дней</h3>
       <div className="legend"><span><i className="pink" /> регистрации</span><span><i className="cyan" /> видео</span></div>
       <div className="chart">
@@ -56,6 +63,7 @@ function Users() {
   const [term, setTerm] = useState('');
   const [filter, setFilter] = useState('all');
   const { data, error, reload } = useLoad<{ users: AdminUser[] }>(`/admin/users?q=${encodeURIComponent(term)}&filter=${filter}`);
+  const [doomed, setDoomed] = useState<AdminUser | null>(null);
   const patch = async (id: string, body: object) => { try { await api(`/admin/users/${id}`, 'PATCH', body); reload(); } catch (e) { fail(e); } };
   return (
     <>
@@ -74,9 +82,12 @@ function Users() {
             <button className="btn small" onClick={() => patch(u.id, { is_verified: !u.is_verified })}><BadgeCheck size={15} /> {u.is_verified ? 'Снять значок' : u.verification_requested_at ? 'Подтвердить' : 'Выдать значок'}</button>
             {u.verification_requested_at && !u.is_verified && <button className="btn small" onClick={() => patch(u.id, { is_verified: false })}>Отклонить</button>}
             {!u.is_admin && <button className={`btn small ${u.is_banned ? '' : 'danger'}`} onClick={() => patch(u.id, { is_banned: !u.is_banned })}><Ban size={15} /> {u.is_banned ? 'Разблокировать' : 'Заблокировать'}</button>}
+            {!u.is_admin && <button className="btn small danger" onClick={() => setDoomed(u)}><Trash2 size={15} /> Удалить</button>}
           </div>
         </div>
       ))}
+      {doomed && <Confirm title={`Удалить @${doomed.username}?`} text="Аккаунт, его видео, истории, музыка, комментарии и сообщения будут удалены навсегда." action="Удалить навсегда"
+        onClose={() => setDoomed(null)} onConfirm={async () => { await api(`/admin/users/${doomed.id}`, 'DELETE'); reload(); }} />}
     </>
   );
 }

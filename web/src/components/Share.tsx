@@ -45,7 +45,7 @@ export function Share({ video, onClose, onRepost, onDeleted, onEdited }: {
         <div className="actions-list">
           <button onClick={() => { if (need()) { onRepost(); onClose(); } }}><Repeat2 /> {video.reposted ? 'Отменить репост' : 'Репостнуть'}</button>
           <button onClick={copy}><Link2 /> Копировать ссылку</button>
-          {'share' in navigator && <button onClick={() => navigator.share({ url: link, title: 'Vibe', text: video.description }).catch(() => {})}><Share2 /> Отправить в другое приложение</button>}
+          {'share' in navigator && <button onClick={() => navigator.share({ url: link, title: 'Pulse', text: video.description }).catch(() => {})}><Share2 /> Отправить в другое приложение</button>}
           {user ? <a href={`${video.url}?download=1`} download><Download /> Сохранить на устройство</a> : <button onClick={() => need()}><Download /> Сохранить на устройство</button>}
           {own && <button onClick={() => setView('edit')}><Pencil /> Изменить публикацию</button>}
           {(own || user?.is_admin) && <button className="danger-text" onClick={() => setView('delete')}><Trash2 /> Удалить видео</button>}

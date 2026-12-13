@@ -1,4 +1,6 @@
 import '@fontsource-variable/manrope';
+import '@fontsource-variable/exo-2/wght.css';
+import '@fontsource-variable/exo-2/wght-italic.css';
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

@@ -1,4 +1,5 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { copyFile, mkdir, open, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Response } from 'express';
@@ -33,6 +34,34 @@ export async function putFile(key: string, file: string, contentType: string) {
     await mkdir(path.dirname(local(key)), { recursive: true });
     await copyFile(file, local(key));
   }
+}
+
+/** Копия файла из хранилища на локальный диск (для обработки ffmpeg). */
+export async function fetchFile(key: string, dest: string) {
+  if (s3) {
+    const object = await s3.send(new GetObjectCommand({ Bucket: config.s3!.bucket, Key: key }));
+    await pipeline(object.Body as NodeJS.ReadableStream, createWriteStream(dest));
+  } else if (config.filesInDb) {
+    const handle = await open(dest, 'w');
+    try {
+      for (let seq = 0; ; seq++) {
+        const row = await one<{ data: Buffer }>('SELECT data FROM file_chunks WHERE key = $1 AND seq = $2', [key, seq]);
+        if (!row) break;
+        await handle.write(row.data);
+      }
+    } finally {
+      await handle.close();
+    }
+  } else {
+    await copyFile(local(key), dest);
+  }
+}
+
+/** Занятое место в базе; null, если файлы хранятся не в ней. */
+export async function databaseUsage() {
+  if (!config.filesInDb || s3) return null;
+  const row = (await one<{ bytes: number }>('SELECT pg_database_size(current_database())::float8 AS bytes'))!;
+  return { used: row.bytes, limit: config.dbLimitMb * 1024 * 1024 };
 }
 
 export async function sendFile(res: Response, key: string, download?: string) {

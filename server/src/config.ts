@@ -23,6 +23,13 @@ export const config = {
       }
     : null,
   smtpUrl: env.SMTP_URL,
-  mailFrom: env.MAIL_FROM ?? 'Vibe <no-reply@vibe.local>',
+  // Почта через HTTP-сервис Brevo: бесплатные серверы Render не пропускают SMTP
+  brevoKey: env.BREVO_API_KEY,
+  brevoUrl: env.BREVO_API_URL ?? 'https://api.brevo.com/v3/smtp/email',
+  mailFrom: env.MAIL_FROM,
+  maxAudioMb: 15,
+  maxStorySec: 60,
+  // Сколько может занимать база, когда файлы лежат в ней: переполнение остановило бы весь сайт
+  dbLimitMb: Number(env.DB_LIMIT_MB ?? 900),
   rateLimit: env.RATE_LIMIT !== 'off',
 };

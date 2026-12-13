@@ -2,6 +2,7 @@ import { Clapperboard, Search, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Feed } from '../components/Feed';
+import { StoriesBar } from '../components/Stories';
 import { Empty, LoadError, Spinner } from '../components/ui';
 import { api } from '../lib/api';
 import { useStore } from '../lib/store';
@@ -13,24 +14,27 @@ const TABS: [Tab, string][] = [['following', 'Подписки'], ['foryou', 'Д
 // Лента сохраняется при переходах между страницами
 const cache = new Map<string, { videos: Video[]; index: number }>();
 
-export function Home() {
+export function Home({ onStory }: { onStory: () => void }) {
   const [params, setParams] = useSearchParams();
   const tab = (TABS.find(([t]) => t === params.get('feed'))?.[0] ?? 'foryou') as Tab;
   const { user } = useStore();
+  // Истории видны над первым видео и прячутся при прокрутке дальше
+  const [index, setIndex] = useState(0);
   return (
-    <div className="home">
+    <div className={`home ${user ? 'has-stories' : ''} ${index > 0 ? 'scrolled' : ''}`}>
       <nav className="feed-tabs">
         {TABS.map(([t, label]) => <button key={t} className={t === tab ? 'on' : ''} onClick={() => setParams(t === 'foryou' ? {} : { feed: t }, { replace: true })}>{label}</button>)}
         <Link to="/search" className="feed-search" aria-label="Поиск"><Search size={20} /></Link>
       </nav>
+      <StoriesBar onCreate={onStory} />
       {tab === 'following' && !user ? (
         <Empty icon={<Users />} title="Подписки" text="Войдите, чтобы видеть видео тех, на кого вы подписаны"><Link className="btn primary" to="/login">Войти</Link></Empty>
-      ) : <Stream key={`${user?.id}-${tab}`} tab={tab} cacheKey={`${user?.id}-${tab}`} />}
+      ) : <Stream key={`${user?.id}-${tab}`} tab={tab} cacheKey={`${user?.id}-${tab}`} onPosition={setIndex} />}
     </div>
   );
 }
 
-function Stream({ tab, cacheKey }: { tab: Tab; cacheKey: string }) {
+function Stream({ tab, cacheKey, onPosition }: { tab: Tab; cacheKey: string; onPosition: (i: number) => void }) {
   const saved = useRef(cache.get(cacheKey));
   const [videos, setVideos] = useState<Video[] | null>(saved.current?.videos ?? null);
   const [error, setError] = useState('');
@@ -67,5 +71,5 @@ function Stream({ tab, cacheKey }: { tab: Tab; cacheKey: string }) {
       <Link className="btn primary" to={tab === 'following' ? '/search' : '/upload'}>{tab === 'following' ? 'Найти авторов' : 'Опубликовать видео'}</Link>
     </Empty>
   );
-  return <Feed videos={videos} setVideos={update} initialIndex={Math.min(index.current, videos.length - 1)} onNearEnd={more} onIndex={(i) => { index.current = i; }} />;
+  return <Feed videos={videos} setVideos={update} initialIndex={Math.min(index.current, videos.length - 1)} onNearEnd={more} onIndex={(i) => { index.current = i; onPosition(i); }} />;
 }

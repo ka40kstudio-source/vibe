@@ -14,6 +14,8 @@ import { comments } from './routes/comments.js';
 import { media } from './routes/media.js';
 import { inbox, messages, search } from './routes/social.js';
 import { videos } from './routes/videos.js';
+import { stories } from './routes/stories.js';
+import { tracks } from './routes/tracks.js';
 
 export function createApp() {
   const app = express();
@@ -47,6 +49,8 @@ export function createApp() {
   app.use('/media', media);
   app.use('/api/auth', auth);
   app.use('/api/videos', videos);
+  app.use('/api/stories', stories);
+  app.use('/api/tracks', tracks);
   app.use('/api/users', users);
   app.use('/api/account', account);
   app.use('/api/messages', messages);

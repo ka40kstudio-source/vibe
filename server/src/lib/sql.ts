@@ -2,7 +2,7 @@
 export const USER_CARD = `u.id, u.username, u.display_name, u.is_verified,
   CASE WHEN u.avatar_key IS NULL THEN NULL ELSE '/media/avatar/' || u.id || '?v=' || right(u.avatar_key, 12) END AS avatar`;
 
-export const VIDEO_COLUMNS = `v.id, v.description, v.music, v.width, v.height, v.duration, v.visibility, v.allow_comments,
+export const VIDEO_COLUMNS = `v.id, v.description, v.music, v.track_id, v.width, v.height, v.duration, v.visibility, v.allow_comments,
   v.views_count, v.likes_count, v.comments_count, v.saves_count, v.reposts_count, v.created_at,
   '/media/video/' || v.id AS url, '/media/cover/' || v.id AS cover,
   json_build_object('id', u.id, 'username', u.username, 'display_name', u.display_name, 'is_verified', u.is_verified,

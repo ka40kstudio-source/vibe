@@ -23,7 +23,8 @@ export function Settings() {
     try { setUser((await api('/account/settings', 'PATCH', patch)).user); toast('Сохранено'); } catch (e) { fail(e); }
   };
   const logout = async () => {
-    try { await api('/auth/logout', 'POST'); setUser(null); navigate('/'); } catch (e) { fail(e); }
+    // Полная перезагрузка: сбрасывает кэш лент и не даёт защищённой странице увести на экран входа
+    try { await api('/auth/logout', 'POST'); window.location.assign('/'); } catch (e) { fail(e); }
   };
   const notify = (key: string, label: string) => <Toggle label={label} checked={me.notify[key] !== false} onChange={(v) => save({ notify: { [key]: v } })} />;
 

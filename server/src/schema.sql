@@ -1,4 +1,4 @@
--- Vibe: схема PostgreSQL. Идемпотентна: выполняется при каждом запуске сервера.
+-- Pulse: схема PostgreSQL. Идемпотентна: выполняется при каждом запуске сервера.
 CREATE EXTENSION IF NOT EXISTS citext;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -173,6 +173,53 @@ CREATE TABLE IF NOT EXISTS file_chunks (
   PRIMARY KEY (key, seq)
 );
 
+-- Коды подтверждения из писем (регистрация и вход)
+CREATE TABLE IF NOT EXISTS email_codes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  purpose text NOT NULL CHECK (purpose IN ('register','login')),
+  email citext NOT NULL,
+  code_hash text NOT NULL DEFAULT '',
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  attempts int NOT NULL DEFAULT 0,
+  sends int NOT NULL DEFAULT 0,
+  sent_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_codes_email ON email_codes(email);
+
+-- Музыка, загруженная пользователями
+CREATE TABLE IF NOT EXISTS tracks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  uploader_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80),
+  artist text NOT NULL DEFAULT '' CHECK (char_length(artist) <= 80),
+  media_key text NOT NULL,
+  duration real NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tracks_created ON tracks(created_at DESC);
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS track_id uuid REFERENCES tracks ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS videos_track ON videos(track_id) WHERE track_id IS NOT NULL;
+
+-- Истории живут 24 часа
+CREATE TABLE IF NOT EXISTS stories (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  author_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('image','video')),
+  media_key text NOT NULL,
+  duration real NOT NULL,
+  caption text NOT NULL DEFAULT '' CHECK (char_length(caption) <= 200),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours'
+);
+CREATE INDEX IF NOT EXISTS stories_author ON stories(author_id, created_at);
+CREATE INDEX IF NOT EXISTS stories_expires ON stories(expires_at);
+CREATE TABLE IF NOT EXISTS story_views (
+  story_id uuid NOT NULL REFERENCES stories ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  PRIMARY KEY (story_id, user_id)
+);
+
 -- Единое правило видимости видео, используется во всех запросах
 CREATE OR REPLACE FUNCTION can_view(viewer uuid, author uuid, visibility text) RETURNS boolean
 LANGUAGE sql STABLE AS $$
@@ -223,6 +270,8 @@ END $$;
 CREATE OR REPLACE TRIGGER videos_garbage AFTER DELETE ON videos FOR EACH ROW EXECUTE FUNCTION collect_garbage();
 CREATE OR REPLACE TRIGGER users_garbage AFTER DELETE ON users FOR EACH ROW EXECUTE FUNCTION collect_garbage();
 CREATE OR REPLACE TRIGGER messages_garbage AFTER DELETE ON messages FOR EACH ROW EXECUTE FUNCTION collect_garbage();
+CREATE OR REPLACE TRIGGER tracks_garbage AFTER DELETE ON tracks FOR EACH ROW EXECUTE FUNCTION collect_garbage();
+CREATE OR REPLACE TRIGGER stories_garbage AFTER DELETE ON stories FOR EACH ROW EXECUTE FUNCTION collect_garbage();
 
 -- Если база размещена в Supabase: закрываем таблицы от его публичного REST API.
 -- Сервер подключается владельцем таблиц и RLS не затрагивается.

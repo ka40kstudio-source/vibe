@@ -4,7 +4,7 @@ import { one, q } from '../db.js';
 import { disconnect } from '../lib/events.js';
 import { HttpError, parse, requireAuth, uuid } from '../lib/http.js';
 import { USER_CARD, VIDEO_COLUMNS, VIDEO_FROM } from '../lib/sql.js';
-import { collectGarbage } from '../lib/storage.js';
+import { collectGarbage, databaseUsage } from '../lib/storage.js';
 
 export const admin = Router();
 admin.use(requireAuth, (req, _res, next) => {
@@ -22,13 +22,15 @@ admin.get('/stats', async (_req, res) => {
     (SELECT count(*)::int FROM likes) AS likes,
     (SELECT count(*)::int FROM comments) AS comments,
     (SELECT count(*)::int FROM messages) AS messages,
+    (SELECT count(*)::int FROM stories WHERE expires_at > now()) AS stories,
+    (SELECT count(*)::int FROM tracks) AS tracks,
     (SELECT count(*)::int FROM reports WHERE status='open') AS open_reports,
     (SELECT count(*)::int FROM users WHERE verification_requested_at IS NOT NULL) AS verification_requests`);
   const days = await q(`SELECT to_char(d, 'YYYY-MM-DD') AS day,
       (SELECT count(*)::int FROM users WHERE created_at::date = d::date) AS users,
       (SELECT count(*)::int FROM videos WHERE created_at::date = d::date) AS videos
     FROM generate_series(current_date - 13, current_date, interval '1 day') d`);
-  res.json({ totals, days });
+  res.json({ totals, days, storage: await databaseUsage() });
 });
 
 admin.get('/users', async (req, res) => {
@@ -57,6 +59,16 @@ admin.patch('/users/:id', async (req, res) => {
     }
   }
   if (d.is_verified !== undefined) await q('UPDATE users SET is_verified = $2, verification_requested_at = NULL WHERE id = $1', [id, d.is_verified]);
+  res.json({ ok: true });
+});
+
+// Полное удаление: вместе с видео, историями, музыкой, комментариями и сообщениями
+admin.delete('/users/:id', async (req, res) => {
+  const id = uuid(req.params.id);
+  const row = await one('DELETE FROM users WHERE id = $1 AND NOT is_admin RETURNING id', [id]);
+  if (!row) throw new HttpError(400, 'Администратора удалить нельзя');
+  disconnect(id);
+  await collectGarbage();
   res.json({ ok: true });
 });
 

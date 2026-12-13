@@ -1,5 +1,5 @@
 import { Bookmark, Check, Eye, Heart, MessageCircle, Music2, Pause, Play, Plus, Repeat2, Share2, Volume2, VolumeX, ChevronUp, ChevronDown } from 'lucide-react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { num, prefs } from '../lib/format';
@@ -22,7 +22,11 @@ export function Feed({ videos, setVideos, initialIndex = 0, onNearEnd, onIndex }
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(initialIndex);
-  const [sound, setSound] = useState<Sound>(() => ({ muted: true, volume: prefs.get('volume', 1) }));
+  // Звук включён сразу. Выключенным он остаётся, только если человек сам его выключил
+  const [chosen, setChosen] = useState<Sound>(() => ({ muted: prefs.get('muted', false), volume: prefs.get('volume', 1) }));
+  // Браузер может запретить звук до первого касания — тогда играем без звука и включаем при касании
+  const [blocked, setBlocked] = useState(false);
+  const sound = useMemo(() => ({ volume: chosen.volume, muted: chosen.muted || blocked }), [chosen, blocked]);
   const [comments, setComments] = useState<string | null>(null);
   const [share, setShare] = useState<string | null>(null);
 
@@ -52,14 +56,34 @@ export function Feed({ videos, setVideos, initialIndex = 0, onNearEnd, onIndex }
     el.scrollBy({ top: d * el.clientHeight, behavior: 'smooth' });
   }, []);
 
-  const changeSound = useCallback((s: Sound) => { setSound(s); prefs.set('volume', s.volume); }, []);
+  const changeSound = useCallback((s: Sound) => {
+    setBlocked(false);
+    setChosen(s);
+    prefs.set('volume', s.volume);
+    prefs.set('muted', s.muted);
+  }, []);
+  const onBlocked = useCallback(() => setBlocked(true), []);
+
+  useEffect(() => {
+    if (!blocked) return;
+    const unlock = (e: Event) => {
+      // Звук включается прямо в обработчике касания: так требует iOS
+      scroller.current?.querySelectorAll('video').forEach((v) => { v.muted = false; });
+      setBlocked(false);
+      // Первое касание только включает звук и не ставит видео на паузу
+      if ((e.target as HTMLElement).closest('.tap, .unmute')) e.stopPropagation();
+    };
+    window.addEventListener('click', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    return () => { window.removeEventListener('click', unlock, true); window.removeEventListener('keydown', unlock, true); };
+  }, [blocked]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input,textarea,select,.overlay')) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); go(1); }
       if (e.key === 'ArrowUp') { e.preventDefault(); go(-1); }
-      if (e.key === 'm' || e.key === 'ь') setSound((s) => ({ ...s, muted: !s.muted }));
+      if (e.key === 'm' || e.key === 'ь') setChosen((s) => { prefs.set('muted', !s.muted); return { ...s, muted: !s.muted }; });
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -78,7 +102,7 @@ export function Feed({ videos, setVideos, initialIndex = 0, onNearEnd, onIndex }
       <div className="feed" ref={scroller}>
         {videos.map((v, i) => (
           <Slide key={v.id} video={v} index={i} active={i === active} near={Math.abs(i - active) <= 1} overlayOpen={!!share}
-            sound={sound} onSound={changeSound} patch={patch} follow={follow} onComments={setComments} onShare={setShare} />
+            sound={sound} onSound={changeSound} onBlocked={onBlocked} patch={patch} follow={follow} onComments={setComments} onShare={setShare} />
         ))}
       </div>
       <div className="feed-arrows">
@@ -105,9 +129,9 @@ export function Feed({ videos, setVideos, initialIndex = 0, onNearEnd, onIndex }
   );
 }
 
-const Slide = memo(function Slide({ video, index, active, near, overlayOpen, sound, onSound, patch, follow, onComments, onShare }: {
+const Slide = memo(function Slide({ video, index, active, near, overlayOpen, sound, onSound, onBlocked, patch, follow, onComments, onShare }: {
   video: Video; index: number; active: boolean; near: boolean; overlayOpen: boolean; sound: Sound;
-  onSound: (s: Sound) => void; patch: Patch; follow: (author: string, s: FollowState) => void;
+  onSound: (s: Sound) => void; onBlocked: () => void; patch: Patch; follow: (author: string, s: FollowState) => void;
   onComments: (id: string) => void; onShare: (id: string) => void;
 }) {
   const { user, need, fail } = useStore();
@@ -127,7 +151,7 @@ const Slide = memo(function Slide({ video, index, active, near, overlayOpen, sou
     if (!active) { el.pause(); if (el.currentTime) el.currentTime = 0; return; }
     setPaused(false);
     el.play().catch((e) => {
-      if (e.name === 'NotAllowedError') { el.muted = true; onSound({ ...sound, muted: true }); el.play().catch(() => setPaused(true)); }
+      if (e.name === 'NotAllowedError') { el.muted = true; onBlocked(); el.play().catch(() => setPaused(true)); }
     });
   }, [active, near]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -237,7 +261,9 @@ const Slide = memo(function Slide({ video, index, active, near, overlayOpen, sou
             <p className={expanded ? 'open' : ''} onClick={() => setExpanded((x) => !x)}><RichText text={video.description} /></p>
           )}
           <div className="meta">
-            <span className="music"><Music2 size={14} /><span>{video.music}</span></span>
+            {video.track_id
+              ? <Link className="music" to={`/music/${video.track_id}`}><Music2 size={14} /><span>{video.music}</span></Link>
+              : <span className="music"><Music2 size={14} /><span>{video.music}</span></span>}
             <span className="views"><Eye size={14} /> {num(video.views_count)}</span>
           </div>
         </div>

@@ -9,7 +9,7 @@ export interface Profile extends UserCard {
   blocked_by_me: boolean; can_view: boolean; can_message: boolean;
 }
 export interface Video {
-  id: string; description: string; music: string; width: number; height: number; duration: number;
+  id: string; description: string; music: string; track_id: string | null; width: number; height: number; duration: number;
   visibility: 'public' | 'followers' | 'private'; allow_comments: boolean; created_at: string; url: string; cover: string; author: UserCard;
   views_count: number; likes_count: number; comments_count: number; saves_count: number; reposts_count: number;
   liked: boolean; saved: boolean; reposted: boolean; follow_state: FollowState; reposted_by?: string | null;
@@ -25,3 +25,6 @@ export interface Notice {
   created_at: string; read_at: string | null; video_id: string | null; actor: UserCard; comment: string | null; cover: string | null;
 }
 export interface Tag { tag: string; videos: number; views: number }
+export interface Track { id: string; title: string; artist: string; duration: number; uploader_id: string; uploader: string; url: string; uses: number }
+export interface Story { id: string; kind: 'image' | 'video'; url: string; duration: number; caption: string; created_at: string; seen: boolean; views: number | null }
+export interface StoryGroup { author: UserCard; own: boolean; stories: Story[] }

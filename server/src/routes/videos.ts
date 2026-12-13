@@ -7,10 +7,10 @@ import { config } from '../config.js';
 import { one, q } from '../db.js';
 import { notify, notifyMentions } from '../lib/events.js';
 import { HttpError, parse, requireAuth, uuid } from '../lib/http.js';
-import { frame, prepareVideo, probe, toWebp } from '../lib/media.js';
+import { frame, prepareVideo, probe, replaceAudio, toWebp } from '../lib/media.js';
 import { VIDEO_COLUMNS, VIDEO_FROM, VISIBLE } from '../lib/sql.js';
-import { collectGarbage, putFile } from '../lib/storage.js';
-import { upload, uploadLimit, withTemp } from '../lib/upload.js';
+import { collectGarbage, fetchFile, putFile } from '../lib/storage.js';
+import { hasSpace, upload, uploadLimit, withTemp } from '../lib/upload.js';
 
 export const videos = Router();
 
@@ -98,12 +98,13 @@ const meta = z.object({
   music: z.string().trim().max(100).default(''),
   visibility: z.enum(['public', 'followers', 'private']).default('public'),
   allow_comments: z.enum(['true', 'false']).default('true'),
+  track_id: z.union([z.literal(''), z.uuid()]).default(''),
   cover_time: z.coerce.number().min(0).max(180).default(0),
 });
 
 export const hashtags = (text: string) => [...new Set([...text.matchAll(/#([\p{L}\p{N}_]{1,50})/gu)].map((m) => m[1].toLowerCase()))].slice(0, 30);
 
-videos.post('/', requireAuth, uploadLimit, upload.fields([{ name: 'video', maxCount: 1 }, { name: 'cover', maxCount: 1 }]), async (req, res) => {
+videos.post('/', requireAuth, uploadLimit, hasSpace, upload.fields([{ name: 'video', maxCount: 1 }, { name: 'cover', maxCount: 1 }]), async (req, res) => {
   const files = req.files as Record<string, Express.Multer.File[]> | undefined;
   const file = files?.video?.[0];
   const cover = files?.cover?.[0];
@@ -113,6 +114,15 @@ videos.post('/', requireAuth, uploadLimit, upload.fields([{ name: 'video', maxCo
     const info = await probe(file.path);
     if (info.duration > config.maxDurationSec + 0.5) throw new HttpError(400, 'Максимальная длительность — 3 минуты');
     const video = await prepareVideo(file.path, info, path.join(tmp, 'video'));
+    const track = d.track_id ? await one('SELECT id, title, artist, media_key FROM tracks WHERE id = $1', [d.track_id]) : undefined;
+    if (d.track_id && !track) throw new HttpError(404, 'Эта музыка уже удалена');
+    if (track) {
+      const audio = path.join(tmp, 'track.m4a');
+      await fetchFile(track.media_key, audio);
+      const mixed = path.join(tmp, `mixed.${video.ext}`);
+      await replaceAudio(video.file, audio, info.duration, mixed);
+      video.file = mixed;
+    }
 
     const coverOut = path.join(tmp, 'cover.webp');
     let source = cover?.path;
@@ -129,9 +139,9 @@ videos.post('/', requireAuth, uploadLimit, upload.fields([{ name: 'video', maxCo
     await putFile(coverKey, coverOut, 'image/webp');
     const user = (await one('SELECT display_name, username FROM users WHERE id = $1', [req.user!.id]))!;
     await q(
-      `INSERT INTO videos (id, author_id, description, music, video_key, cover_key, mime, width, height, duration, visibility, allow_comments)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [vid, req.user!.id, d.description, d.music || `Оригинальный звук — ${user.display_name}`, videoKey, coverKey, video.mime, info.width, info.height, info.duration, d.visibility, d.allow_comments === 'true'],
+      `INSERT INTO videos (id, author_id, description, music, video_key, cover_key, mime, width, height, duration, visibility, allow_comments, track_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [vid, req.user!.id, d.description, track ? [track.title, track.artist].filter(Boolean).join(' — ') : d.music || `Оригинальный звук — ${user.display_name}`, videoKey, coverKey, video.mime, info.width, info.height, info.duration, d.visibility, d.allow_comments === 'true', track?.id ?? null],
     );
     for (const tag of hashtags(d.description)) await q('INSERT INTO video_tags VALUES ($1,$2) ON CONFLICT DO NOTHING', [vid, tag]);
     await notifyMentions(d.description, req.user!.id, vid, null);
