@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: vibe, POSTGRES_PASSWORD: vibe, POSTGRES_DB: vibe }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ['CMD', 'pg_isready', '-U', 'vibe'], interval: 3s, retries: 20 }
+    restart: unless-stopped
+  app:
+    build: .
+    ports: ['3000:3000']
+    environment:
+      DATABASE_URL: postgres://vibe:vibe@db:5432/vibe
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      SMTP_URL: ${SMTP_URL:-}
+    volumes: [files:/app/data]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+volumes:
+  db:
+  files:

@@ -1,0 +1,18 @@
+# Пробное размещение на Render одной кнопкой: ключи и пароли вводить не нужно.
+# Бесплатная база Render живёт 30 дней и вмещает 1 ГБ; видео лежат в ней же.
+databases:
+  - name: vibe-db
+    plan: free
+    region: frankfurt
+services:
+  - type: web
+    name: vibe
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: vibe-db, property: connectionString }
+      - { key: STORAGE, value: db }
+      - { key: MAX_VIDEO_MB, value: '50' }
