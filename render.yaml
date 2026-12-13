@@ -4,6 +4,7 @@ databases:
   - name: vibe-db
     plan: free
     region: frankfurt
+    ipAllowList: [] # только изнутри Render
 services:
   - type: web
     name: vibe

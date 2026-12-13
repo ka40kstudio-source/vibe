@@ -7,7 +7,7 @@ await migrate();
 if (config.adminEmail) await q('UPDATE users SET is_admin = true WHERE email = $1', [config.adminEmail]);
 
 const server = createApp().listen(config.port, () => {
-  console.log(`Vibe: http://localhost:${config.port}  (файлы: ${config.s3 ? `S3 «${config.s3.bucket}»` : config.storageDir})`);
+  console.log(`Vibe: http://localhost:${config.port}  (файлы: ${config.s3 ? `S3 «${config.s3.bucket}»` : config.filesInDb ? 'в базе данных' : config.storageDir})`);
 });
 
 setInterval(() => {
